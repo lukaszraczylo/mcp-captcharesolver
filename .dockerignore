@@ -6,6 +6,7 @@ Dockerfile
 docker-compose*.yml
 *.md
 docs/
+lean4/
 examples/
 node_modules/
 test/
