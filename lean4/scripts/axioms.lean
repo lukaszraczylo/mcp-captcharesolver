@@ -12,3 +12,8 @@ open CaptchaSolver
 #print axioms Json.endOld_truncates
 #print axioms Json.endNew_whole
 #print axioms Json.endNew_escaped_quote
+#print axioms Image.accepts_iff
+#print axioms Image.alloc_le
+#print axioms Image.guard_no_overflow
+#print axioms Image.product_guard_wraps
+#print axioms Annotate.secondRowOld_misses_left

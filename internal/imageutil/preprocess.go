@@ -25,6 +25,9 @@ func Upscale(data []byte, factor int) ([]byte, string, error) {
 		factor = 6
 	}
 
+	if err := checkHeader(data, factor); err != nil {
+		return nil, "", fmt.Errorf("upscale: %w", err)
+	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, "", fmt.Errorf("upscale: decode: %w", err)
@@ -49,6 +52,9 @@ func Upscale(data []byte, factor int) ([]byte, string, error) {
 // top-left of each cell, returning a PNG. Helps a vision model reference cells
 // unambiguously. If rows<=0 or cols<=0, returns the original re-encoded PNG.
 func AnnotateGrid(data []byte, rows, cols int) ([]byte, error) {
+	if err := checkHeader(data, 1); err != nil {
+		return nil, fmt.Errorf("annotategrid: %w", err)
+	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("annotategrid: decode: %w", err)
@@ -87,7 +93,7 @@ func AnnotateGrid(data []byte, rows, cols int) ([]byte, error) {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			dst.SetRGBA(x, y, lineColor)
 			if y+1 < bounds.Max.Y {
-				dst.SetRGBA(x+1, y+1, lineColor)
+				dst.SetRGBA(x, y+1, lineColor)
 			}
 		}
 	}
@@ -136,3 +142,25 @@ func AnnotateGrid(data []byte, rows, cols int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// maxPixels caps decoded canvases at 256 MiB of RGBA (lean4/CaptchaSolver/Image.lean).
+const maxPixels = 1 << 26
+
+// checkHeader reads only the image header, so an oversized canvas is rejected before
+// image.Decode allocates it.
+func checkHeader(data []byte, factor int) error {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("decode header: %w", err)
+	}
+	return checkPixels(cfg, factor)
+}
+
+// checkPixels rejects a header whose canvas, scaled by factor, exceeds maxPixels.
+// Dividing the budget keeps the comparison free of int64 overflow.
+func checkPixels(cfg image.Config, factor int) error {
+	w, h := cfg.Width, cfg.Height
+	if w <= 0 || h <= 0 || w*h > maxPixels/(factor*factor) {
+		return fmt.Errorf("image %dx%d at %dx exceeds %d pixels", w, h, factor, maxPixels)
+	}
+	return nil
+}
