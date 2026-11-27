@@ -56,19 +56,19 @@ func gridPrompt(o GridOptions, strict bool) string {
 func SolveGrid(ctx context.Context, c llm.Client, img []byte, mediaType string, o GridOptions) (GridResult, error) {
 	img, mediaType = preprocessGrid(img, mediaType, o)
 	images := []llm.Image{{MediaType: mediaType, Data: img}}
+	samples := clampSamples(o.Samples)
 
-	if o.Samples <= 1 {
+	if samples <= 1 {
 		res, err := solveGridOnce(ctx, c, images, o, llm.Options{})
 		if err != nil {
 			return GridResult{}, err
 		}
-		res.Centroids = mapCentroids(res.Tiles, o)
-		return res, nil
+		return finishGrid(res, o), nil
 	}
 
 	opts := llm.Options{Temperature: 0.5}
-	results := make([]GridResult, 0, o.Samples)
-	for i := 0; i < o.Samples; i++ {
+	results := make([]GridResult, 0, samples)
+	for i := 0; i < samples; i++ {
 		res, err := solveGridOnce(ctx, c, images, o, opts)
 		if err != nil {
 			continue
@@ -78,9 +78,18 @@ func SolveGrid(ctx context.Context, c llm.Client, img []byte, mediaType string, 
 	if len(results) == 0 {
 		return GridResult{}, fmt.Errorf("model did not return parseable tile selection")
 	}
-	voted := voteGrid(results)
-	voted.Centroids = mapCentroids(voted.Tiles, o)
-	return voted, nil
+	return finishGrid(voteGrid(results), o), nil
+}
+
+// finishGrid normalizes the tiles so Centroids[i] is the centre of Tiles[i].
+func finishGrid(res GridResult, o GridOptions) GridResult {
+	cells := 0
+	if o.Rows > 0 && o.Cols > 0 {
+		cells = o.Rows * o.Cols
+	}
+	res.Tiles = normalizeTiles(res.Tiles, cells)
+	res.Centroids = mapCentroids(res.Tiles, o)
+	return res
 }
 
 // preprocessGrid optionally upscales then annotates the screenshot. On any
@@ -173,5 +182,25 @@ func mapCentroids(tiles []int, o GridOptions) []imageutil.Point {
 			out = append(out, all[idx])
 		}
 	}
+	return out
+}
+
+// normalizeTiles drops tiles outside [0, cells), removes duplicates and sorts the rest.
+// A cell toggles on every click, so a duplicate would deselect it. cells <= 0 means the
+// grid size is unknown and only negative tiles are dropped.
+func normalizeTiles(tiles []int, cells int) []int {
+	seen := make(map[int]struct{}, len(tiles))
+	out := make([]int, 0, len(tiles))
+	for _, t := range tiles {
+		if t < 0 || (cells > 0 && t >= cells) {
+			continue
+		}
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		out = append(out, t)
+	}
+	sort.Ints(out)
 	return out
 }

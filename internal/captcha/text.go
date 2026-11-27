@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/lukaszraczylo/captcha-solver-mcp/internal/imageutil"
 	"github.com/lukaszraczylo/captcha-solver-mcp/internal/llm"
@@ -58,14 +59,15 @@ func SolveText(ctx context.Context, c llm.Client, img []byte, mediaType string, 
 		}
 	}
 	images := []llm.Image{{MediaType: mediaType, Data: img}}
+	samples := clampSamples(o.Samples)
 
-	if o.Samples <= 1 {
+	if samples <= 1 {
 		return solveTextOnce(ctx, c, images, o, llm.Options{})
 	}
 
 	opts := llm.Options{Temperature: 0.5}
-	results := make([]TextResult, 0, o.Samples)
-	for i := 0; i < o.Samples; i++ {
+	results := make([]TextResult, 0, samples)
+	for i := 0; i < samples; i++ {
 		res, err := solveTextOnce(ctx, c, images, o, opts)
 		if err != nil {
 			continue
@@ -75,7 +77,7 @@ func SolveText(ctx context.Context, c llm.Client, img []byte, mediaType string, 
 	if len(results) == 0 {
 		return TextResult{}, fmt.Errorf("model did not return parseable captcha text")
 	}
-	return voteText(results), nil
+	return voteText(results, o.CaseSensitive), nil
 }
 
 // solveTextOnce performs a single solve with one stricter retry on parse fail.
@@ -96,14 +98,19 @@ func solveTextOnce(ctx context.Context, c llm.Client, images []llm.Image, o Text
 // voteText returns the most frequent text across results. Ties break by the
 // highest confidence seen for the candidate; remaining ties break
 // deterministically by text. Confidence is the fraction of results that agree
-// with the winner.
-func voteText(results []TextResult) TextResult {
+// with the winner. Unless caseSensitive, texts are lower-cased before counting so
+// "AbC" and "abc" vote for one answer.
+func voteText(results []TextResult, caseSensitive bool) TextResult {
 	counts := make(map[string]int)
 	bestConf := make(map[string]float64)
 	for _, r := range results {
-		counts[r.Text]++
-		if r.Confidence > bestConf[r.Text] {
-			bestConf[r.Text] = r.Confidence
+		key := r.Text
+		if !caseSensitive {
+			key = strings.ToLower(key)
+		}
+		counts[key]++
+		if r.Confidence > bestConf[key] {
+			bestConf[key] = r.Confidence
 		}
 	}
 	texts := make([]string, 0, len(counts))
