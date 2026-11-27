@@ -92,3 +92,50 @@ func TestGeminiTranscribe(t *testing.T) {
 		t.Errorf("Transcribe = %q, want %q", got, "forty two")
 	}
 }
+
+// Conformance test for lean4/CaptchaSolver/Audio.lean audioMIME_roundtrip.
+func TestGeminiTranscribeMIME(t *testing.T) {
+	tests := []struct {
+		name     string
+		filename string
+		want     string
+	}{
+		{"good: wav", "audio.wav", "audio/wav"},
+		{"good: mp3", "audio.mp3", "audio/mpeg"},
+		{"edge: no extension", "audio", "audio/wav"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Contents []struct {
+						Parts []struct {
+							InlineData struct {
+								MimeType string `json:"mime_type"`
+							} `json:"inline_data"`
+						} `json:"parts"`
+					} `json:"contents"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode request: %v", err)
+				}
+				for _, p := range body.Contents[0].Parts {
+					if p.InlineData.MimeType != "" {
+						got = p.InlineData.MimeType
+					}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(geminiResponse("ok"))
+			}))
+			t.Cleanup(srv.Close)
+			c := &geminiClient{http: srv.Client(), base: srv.URL, key: "k", model: "m"}
+			if _, err := c.Transcribe(context.Background(), []byte("a"), tt.filename, Options{}); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Fatalf("mime_type = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

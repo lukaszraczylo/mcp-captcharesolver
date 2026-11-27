@@ -17,3 +17,5 @@ open CaptchaSolver
 #print axioms Image.guard_no_overflow
 #print axioms Image.product_guard_wraps
 #print axioms Annotate.secondRowOld_misses_left
+#print axioms Audio.audioMIME_roundtrip
+#print axioms Audio.oldMIME_mislabels_mp3

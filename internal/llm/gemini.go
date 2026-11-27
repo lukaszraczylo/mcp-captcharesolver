@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 type geminiClient struct {
@@ -96,7 +97,15 @@ func (c *geminiClient) Vision(ctx context.Context, prompt string, images []Image
 	return c.generateContent(ctx, model, parts)
 }
 
-func (c *geminiClient) Transcribe(ctx context.Context, audio []byte, _ string, opts Options) (string, error) {
+// audioMIME maps the file name chosen by the caller to the media type Gemini needs.
+func audioMIME(filename string) string {
+	if strings.HasSuffix(filename, ".mp3") {
+		return "audio/mpeg"
+	}
+	return "audio/wav"
+}
+
+func (c *geminiClient) Transcribe(ctx context.Context, audio []byte, filename string, opts Options) (string, error) {
 	model := opts.Model
 	if model == "" {
 		model = c.audioModel
@@ -109,7 +118,7 @@ func (c *geminiClient) Transcribe(ctx context.Context, audio []byte, _ string, o
 		{"text": "Transcribe the spoken characters in this audio captcha. Output only the transcription, nothing else."},
 		{
 			"inline_data": map[string]any{
-				"mime_type": "audio/wav",
+				"mime_type": audioMIME(filename),
 				"data":      base64.StdEncoding.EncodeToString(audio),
 			},
 		},
